@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title id="web-page-title">翰成企業考勤管理系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f1f5f9; }
+        .clock-gradient { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); }
+        .admin-gradient { background: linear-gradient(135deg, #1e293b 0%, #334155 100%); }
+        .tab-active { border-bottom: 2px solid #4f46e5; color: #4f46e5; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* 切換開關樣式 */
+        .toggle-btn-active { background-color: #f97316; color: white; border-color: #f97316; }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <!-- 1. 初始入口 -->
+    <div id="view-login-choice" class="min-h-screen flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl overflow-hidden animate-fade-in">
+            <div class="clock-gradient p-10 text-white text-center">
+                <h2 id="choice-title" class="text-3xl font-bold mb-2">翰成企業考勤</h2>
+                <div id="gate-time-status" class="text-sm opacity-80 font-mono">載入系統中...</div>
+            </div>
+            <div class="p-8 space-y-4">
+                <button id="btn-employee-gate" onclick="enterAs('employee')" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-lg transition flex items-center justify-center gap-3 disabled:bg-gray-400">
+                    員工入口 (打卡/申請)
+                </button>
+                <button onclick="showAdminAuth()" class="w-full py-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold shadow-lg transition">
+                    管理者入口
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. 管理者驗證 -->
+    <div id="view-admin-auth" class="hidden min-h-screen flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl p-8 space-y-4 text-center animate-fade-in">
+            <h2 class="text-2xl font-bold text-slate-800">管理者驗證</h2>
+            <div class="space-y-3 text-left">
+                <label class="text-xs font-bold text-gray-400 px-1">帳號</label>
+                <input type="text" id="auth-username" class="w-full px-4 py-3 border rounded-xl outline-none focus:ring-2 focus:ring-slate-400">
+                <label class="text-xs font-bold text-gray-400 px-1">密碼</label>
+                <input type="password" id="auth-password" class="w-full px-4 py-3 border rounded-xl outline-none focus:ring-2 focus:ring-slate-400">
+            </div>
+            <button onclick="tryAdminLogin()" class="w-full py-4 bg-slate-800 text-white rounded-xl font-bold hover:bg-slate-900 transition">驗證登入</button>
+            <button onclick="backToChoice()" class="text-gray-400 text-sm hover:text-gray-600 transition">返回首頁</button>
+        </div>
+    </div>
+
+    <!-- 3. 主系統頁面 -->
+    <div id="view-system" class="hidden p-4 md:p-8 animate-fade-in">
+        <div class="max-w-6xl mx-auto">
+            <header class="mb-8 flex flex-col md:flex-row md:justify-between md:items-end gap-4">
+                <div>
+                    <h1 id="system-title" class="text-3xl font-bold text-gray-800 tracking-tight">翰成考勤</h1>
+                    <p class="text-gray-500">系統時間：<span id="current-time-display" class="font-mono text-indigo-600 font-bold">--:--:--</span></p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="logout()" class="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-bold shadow-sm hover:bg-gray-50 text-gray-600 transition">切換身分</button>
+                    <button id="admin-export-btn" onclick="exportToExcel()" class="hidden px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-bold shadow-sm hover:bg-green-700 transition">導出 Excel</button>
+                </div>
+            </header>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- 左側：員工操作區 -->
+                <div id="panel-employee" class="lg:col-span-1 space-y-6">
+                    <div class="bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
+                        <div class="clock-gradient p-6 text-white text-center">
+                            <div class="text-4xl font-mono font-bold" id="big-clock">00:00:00</div>
+                            <p id="today-date" class="text-sm opacity-90 font-medium mt-1"></p>
+                        </div>
+                        <div class="flex border-b text-sm bg-gray-50">
+                            <button onclick="switchTab('punch')" id="tab-punch" class="flex-1 py-3 font-bold tab-active transition">今日打卡</button>
+                            <button onclick="switchTab('leave')" id="tab-leave" class="flex-1 py-3 font-bold text-gray-500 hover:bg-gray-100 transition">請假申請</button>
+                            <button onclick="switchTab('missed')" id="tab-missed" class="flex-1 py-3 font-bold text-gray-500 hover:bg-gray-100 transition">補打卡</button>
+                        </div>
+                        
+                        <!-- 頁簽1: 打卡 -->
+                        <div id="form-punch" class="p-6 space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">員工姓名</label>
+                                <input type="text" id="punch-name" placeholder="輸入姓名" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 transition-all">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <button onclick="executePunch('in')" class="bg-indigo-600 text-white font-bold py-3 rounded-xl shadow-md active:scale-95 transition hover:bg-indigo-700">上班打卡</button>
+                                <button onclick="executePunch('out')" class="bg-slate-800 text-white font-bold py-3 rounded-xl shadow-md active:scale-95 transition hover:bg-slate-900">下班打卡</button>
+                            </div>
+                        </div>
+
+                        <!-- 頁簽2: 請假申請 -->
+                        <div id="form-leave" class="p-6 space-y-4 hidden">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">員工姓名</label>
+                                <input type="text" id="leave-name" placeholder="輸入姓名" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">請假類別</label>
+                                <select id="leave-type" class="w-full px-4 py-2 border rounded-lg bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="事假">事假</option>
+                                    <option value="病假">病假</option>
+                                    <option value="特休">特休</option>
+                                    <option value="公假">公假</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">理由說明</label>
+                                <textarea id="leave-note" placeholder="請描述請假原因..." class="w-full px-4 py-2 border rounded-lg text-sm h-20 outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                            </div>
+                            <button onclick="submitRequest('leave')" class="w-full bg-purple-600 text-white font-bold py-3 rounded-xl shadow-md hover:bg-purple-700 transition active:scale-95">送出請假申請</button>
+                        </div>
+
+                        <!-- 頁簽3: 補打卡申請 -->
+                        <div id="form-missed" class="p-6 space-y-4 hidden">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">員工姓名</label>
+                                <input type="text" id="missed-name" placeholder="輸入姓名" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">補卡類型</label>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button onclick="setMissedType('in')" id="missed-type-in" class="py-2 border rounded-lg text-sm font-bold toggle-btn-active transition">補上班</button>
+                                    <button onclick="setMissedType('out')" id="missed-type-out" class="py-2 border rounded-lg text-sm font-bold bg-white text-gray-500 transition">補下班</button>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 mb-1">補卡日期</label>
+                                    <input type="date" id="missed-date" class="w-full px-3 py-2 border rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 mb-1">正確時間</label>
+                                    <input type="time" id="missed-time" class="w-full px-3 py-2 border rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 mb-1">說明 (補卡原因)</label>
+                                <textarea id="missed-note" placeholder="例如：外勤、忘記打卡..." class="w-full px-4 py-2 border rounded-lg text-sm h-20 outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                            </div>
+                            <button onclick="submitRequest('missed')" class="w-full bg-orange-500 text-white font-bold py-3 rounded-xl shadow-md hover:bg-orange-600 transition active:scale-95">送出補卡申請</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右側：管理審核 & 考勤表 -->
+                <div class="lg:col-span-2 space-y-6">
+                    <!-- 管理者審核清單 -->
+                    <div id="panel-admin-review" class="hidden bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden">
+                        <div class="admin-gradient p-4 text-white font-bold flex justify-between items-center">
+                            <span class="flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+                                待審核清單
+                            </span>
+                            <span id="pending-count" class="bg-red-500 px-3 py-1 rounded-full text-xs font-black">0</span>
+                        </div>
+                        <div id="pending-list" class="divide-y max-h-64 overflow-y-auto no-scrollbar">
+                            <!-- 待審核項目將由 JS 渲染 -->
+                        </div>
+                    </div>
+
+                    <!-- 考勤紀錄表格 -->
+                    <div class="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+                        <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center">
+                            <h3 class="font-bold text-gray-800">所有考勤紀錄</h3>
+                            <button id="admin-settings-btn" onclick="toggleSettings()" class="hidden text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 bg-indigo-50 px-3 py-1.5 rounded-full transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066-1.544.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37a1.724 1.724 0 002.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                系統設置
+                            </button>
+                        </div>
+                        
+                        <!-- 系統設置區塊 -->
+                        <div id="settings-area" class="hidden p-6 border-b bg-slate-50 space-y-4 animate-fade-in">
+                            <h4 class="text-xs font-bold text-slate-500 uppercase tracking-widest">管理者權限與顯示</h4>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">系統標題</label>
+                                    <input type="text" id="new-title" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-slate-300">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">管理帳號</label>
+                                    <input type="text" id="new-user" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-slate-300">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-500 mb-1">管理密碼</label>
+                                    <input type="text" id="new-pass" class="w-full border p-2 rounded text-sm outline-none focus:ring-2 focus:ring-slate-300">
+                                </div>
+                            </div>
+                            <button onclick="updateSettings()" class="w-full py-2 bg-slate-800 text-white rounded-lg font-bold text-sm shadow hover:bg-slate-900 transition active:scale-[0.98]">儲存並更新</button>
+                        </div>
+
+                        <div class="overflow-x-auto no-scrollbar">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-50 text-xs text-gray-400 uppercase tracking-wider">
+                                    <tr>
+                                        <th class="px-6 py-4">姓名 / 日期</th>
+                                        <th class="px-6 py-4">上班</th>
+                                        <th class="px-6 py-4">下班</th>
+                                        <th class="px-6 py-4">備註狀態</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="attendance-body" class="divide-y text-sm text-slate-600">
+                                    <!-- 數據將由 JS 渲染 -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="empty-state" class="hidden p-20 text-center text-gray-300 italic">目前尚無考勤紀錄</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 提示組件 -->
+    <div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 md:left-auto md:right-8 transform translate-y-32 opacity-0 transition-all duration-300 bg-gray-900 text-white px-6 py-3 rounded-2xl shadow-2xl z-[999] text-sm font-medium">
+        <span id="toast-message"></span>
+    </div>
+
+    <script>
+        // --- 核心數據管理 ---
+        const STORAGE_KEY = 'HC_ATTENDANCE_DB_V3';
+        let appData = {
+            config: { title: "翰成企業考勤管理系統", adminUser: "123", adminPass: "123" },
+            records: [],
+            pending: []
+        };
+
+        let currentMissedType = 'in'; // 追蹤目前選中的補卡類型
+
+        function loadPersistence() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed.config && parsed.records) {
+                        appData = parsed;
+                    }
+                }
+            } catch (e) { console.error("Data load error", e); }
+        }
+
+        function savePersistence() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        }
+
+        function getStatus(timeStr, type) {
+            if (!timeStr) return "";
+            const [h, m] = timeStr.split(':').map(Number);
+            const total = h * 60 + m;
+            const startLimit = 8 * 60 + 30; // 08:30
+            const endLimit = 16 * 60 + 59;   // 16:59
+            const overtimeLimit = 17 * 60;   // 17:00
+
+            if (type === 'in') return total >= startLimit ? "遲到" : "準時";
+            if (type === 'out') {
+                if (total <= endLimit) return "早退";
+                if (total >= overtimeLimit) return "加班";
+                return "正常";
+            }
+            return "";
+        }
+
+        function monitorTime() {
+            const now = new Date();
+            const h = now.getHours();
+            const m = now.getMinutes();
+            const total = h * 60 + m;
+            const isLocked = total >= 0 && total < (7 * 60 + 30);
+
+            const btn = document.getElementById('btn-employee-gate');
+            const status = document.getElementById('gate-time-status');
+            if (isLocked) {
+                btn.disabled = true;
+                btn.innerText = "非開放時間 (07:30 開放)";
+                status.innerText = "🛑 目前為非作業時段";
+                status.classList.add('text-red-300');
+            } else {
+                btn.disabled = false;
+                btn.innerText = "員工入口 (打卡/申請)";
+                status.innerText = "✅ 考勤系統開放中";
+                status.classList.remove('text-red-300');
+            }
+            const timeStr = now.toLocaleTimeString('zh-TW', { hour12: false });
+            ['current-time-display', 'big-clock'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = timeStr;
+            });
+            document.getElementById('today-date').innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+        }
+
+        function setMissedType(type) {
+            currentMissedType = type;
+            const btnIn = document.getElementById('missed-type-in');
+            const btnOut = document.getElementById('missed-type-out');
+            
+            if (type === 'in') {
+                btnIn.className = "py-2 border rounded-lg text-sm font-bold toggle-btn-active transition";
+                btnOut.className = "py-2 border rounded-lg text-sm font-bold bg-white text-gray-500 transition";
+            } else {
+                btnIn.className = "py-2 border rounded-lg text-sm font-bold bg-white text-gray-500 transition";
+                btnOut.className = "py-2 border rounded-lg text-sm font-bold toggle-btn-active transition";
+            }
+        }
+
+        function showAdminAuth() {
+            document.getElementById('view-login-choice').classList.add('hidden');
+            document.getElementById('view-admin-auth').classList.remove('hidden');
+        }
+
+        function backToChoice() {
+            document.getElementById('view-admin-auth').classList.add('hidden');
+            document.getElementById('view-login-choice').classList.remove('hidden');
+        }
+
+        function logout() {
+            document.getElementById('view-system').classList.add('hidden');
+            document.getElementById('view-login-choice').classList.remove('hidden');
+            showToast("👋 已切換至入口頁面");
+        }
+
+        function tryAdminLogin() {
+            const u = document.getElementById('auth-username').value.trim();
+            const p = document.getElementById('auth-password').value.trim();
+            if (u === appData.config.adminUser && p === appData.config.adminPass) {
+                enterAs('admin');
+            } else { 
+                showToast("❌ 帳號或密碼錯誤"); 
+            }
+        }
+
+        function enterAs(role) {
+            document.getElementById('view-login-choice').classList.add('hidden');
+            document.getElementById('view-admin-auth').classList.add('hidden');
+            document.getElementById('view-system').classList.remove('hidden');
+            
+            const isAdmin = (role === 'admin');
+            document.getElementById('panel-admin-review').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-export-btn').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-settings-btn').classList.toggle('hidden', !isAdmin);
+            document.getElementById('settings-area').classList.add('hidden');
+            
+            if (isAdmin) {
+                document.getElementById('new-title').value = appData.config.title;
+                document.getElementById('new-user').value = appData.config.adminUser;
+                document.getElementById('new-pass').value = appData.config.adminPass;
+            }
+            applySettings();
+            renderAll();
+        }
+
+        function applySettings() {
+            const t = appData.config.title;
+            document.title = t;
+            document.getElementById('web-page-title').innerText = t;
+            document.getElementById('choice-title').innerText = t;
+            document.getElementById('system-title').innerText = t;
+        }
+
+        function updateSettings() {
+            const t = document.getElementById('new-title').value.trim();
+            const u = document.getElementById('new-user').value.trim();
+            const p = document.getElementById('new-pass').value.trim();
+            if(!t || !u || !p) return showToast("⚠️ 請填寫完整欄位");
+            appData.config.title = t;
+            appData.config.adminUser = u;
+            appData.config.adminPass = p;
+            savePersistence();
+            applySettings();
+            showToast("💾 系統設定已儲存");
+            setTimeout(toggleSettings, 300); 
+        }
+
+        function executePunch(type) {
+            const nameInput = document.getElementById('punch-name');
+            const name = nameInput.value.trim();
+            if (!name) return showToast("⚠️ 請輸入您的姓名");
+            
+            const date = new Date().toLocaleDateString('zh-TW');
+            const time = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
+            
+            let r = appData.records.find(x => x.name === name && x.date === date);
+            if (!r) {
+                r = { id: Date.now(), name, date, in: null, out: null, note: "" };
+                appData.records.push(r);
+            }
+            
+            if (type === 'in') {
+                if(r.in) return showToast("ℹ️ 您今天已經打過上班卡了");
+                r.in = time;
+                showToast(`✅ 上班打卡成功 (${time})`);
+            } else {
+                if(r.out) return showToast("ℹ️ 您今天已經打過下班卡了");
+                r.out = time;
+                showToast(`✅ 下班打卡成功 (${time})`);
+            }
+            
+            savePersistence();
+            renderAll();
+        }
+
+        function submitRequest(type) {
+            const name = document.getElementById(type + '-name').value.trim();
+            if (!name) return showToast("⚠️ 請輸入您的姓名");
+            
+            let req = { id: Date.now(), type, name };
+            
+            if (type === 'leave') {
+                req.date = new Date().toLocaleDateString('zh-TW');
+                const reason = document.getElementById('leave-note').value.trim();
+                req.content = `請假: ${document.getElementById('leave-type').value}${reason ? ' ('+reason+')' : ''}`;
+            } else {
+                const mDate = document.getElementById('missed-date').value;
+                const mTime = document.getElementById('missed-time').value;
+                const mNote = document.getElementById('missed-note').value.trim();
+                if(!mDate || !mTime) return showToast("⚠️ 請選擇日期與時間");
+                req.date = new Date(mDate).toLocaleDateString('zh-TW');
+                req.time = mTime;
+                req.subType = currentMissedType; // 儲存是補上班還是補下班
+                req.content = `補${currentMissedType==='in'?'上班':'下班'} (${mTime}) - 原因: ${mNote || '未填寫'}`;
+            }
+
+            appData.pending.push(req);
+            savePersistence();
+            renderAll();
+            showToast("⏳ 申請已提交");
+            document.querySelectorAll(`#form-${type} input, #form-${type} textarea`).forEach(i => i.value = "");
+        }
+
+        function processRequest(id, isApprove) {
+            if (isApprove) {
+                const req = appData.pending.find(x => x.id === id);
+                let r = appData.records.find(x => x.name === req.name && x.date === req.date);
+                if (!r) {
+                    r = { id: Date.now(), name: req.name, date: req.date, in: null, out: null, note: "" };
+                    appData.records.push(r);
+                }
+                
+                if (req.type === 'leave') {
+                    r.note = req.content;
+                } else {
+                    // 根據申請時選擇的 subType 來填寫
+                    if (req.subType === 'in') r.in = req.time;
+                    else r.out = req.time;
+                    r.note = req.content;
+                }
+            }
+            appData.pending = appData.pending.filter(x => x.id !== id);
+            savePersistence();
+            renderAll();
+            showToast(isApprove ? "✅ 已核准" : "❌ 已駁回");
+        }
+
+        function renderAll() {
+            const tbody = document.getElementById('attendance-body');
+            const sortedRecords = [...appData.records].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+            document.getElementById('empty-state').classList.toggle('hidden', sortedRecords.length > 0);
+            
+            tbody.innerHTML = sortedRecords.map(r => {
+                const sIn = getStatus(r.in, 'in');
+                const sOut = getStatus(r.out, 'out');
+                return `
+                    <tr class="hover:bg-indigo-50/50 transition duration-150">
+                        <td class="px-6 py-4">
+                            <div class="font-bold text-slate-800">${r.name}</div>
+                            <div class="text-[10px] text-slate-400 font-mono mt-0.5">${r.date}</div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="font-mono ${sIn==='遲到'?'text-red-500 font-bold':''}">${r.in || '--:--'}</div>
+                            <div class="text-[9px] font-black uppercase ${sIn==='遲到'?'text-red-400':'text-green-500'}">${sIn}</div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="font-mono ${sOut==='早退'?'text-orange-500 font-bold':''}">${r.out || '--:--'}</div>
+                            <div class="text-[9px] font-black uppercase ${sOut==='早退'?'text-orange-400':sOut==='加班'?'text-blue-500':'text-green-500'}">${sOut}</div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="text-[11px] leading-relaxed max-w-[150px] truncate ${r.note ? 'text-indigo-600 font-medium' : 'text-slate-400 italic'}">
+                                ${r.note || '無特殊紀錄'}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            const plist = document.getElementById('pending-list');
+            document.getElementById('pending-count').innerText = appData.pending.length;
+            
+            if(appData.pending.length === 0) {
+                plist.innerHTML = '<div class="p-10 text-center text-slate-300 text-sm italic">目前暫無待辦事項</div>';
+            } else {
+                plist.innerHTML = appData.pending.map(p => `
+                    <div class="p-4 flex justify-between items-center bg-white hover:bg-slate-50 transition animate-fade-in">
+                        <div class="flex items-start gap-3">
+                            <div class="mt-1 w-2.5 h-2.5 rounded-full ${p.type==='leave'?'bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.4)]':'bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.4)]'}"></div>
+                            <div>
+                                <div class="font-bold text-slate-800">${p.name} <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 ml-1">${p.type==='leave'?'請假':'補卡'}</span></div>
+                                <div class="text-[11px] text-slate-500 mt-1">日期：${p.date}</div>
+                                <div class="text-xs text-indigo-600 font-bold mt-0.5">${p.content}</div>
+                            </div>
+                        </div>
+                        <div class="flex gap-2 ml-4">
+                            <button onclick="processRequest(${p.id}, true)" class="bg-emerald-500 hover:bg-emerald-600 text-white text-xs px-3 py-2 rounded-lg font-bold shadow transition active:scale-90">核准</button>
+                            <button onclick="processRequest(${p.id}, false)" class="bg-rose-500 hover:bg-rose-600 text-white text-xs px-3 py-2 rounded-lg font-bold shadow transition active:scale-90">駁回</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function switchTab(t) {
+            ['punch','leave','missed'].forEach(id => {
+                document.getElementById('form-'+id).classList.add('hidden');
+                document.getElementById('tab-'+id).classList.replace('tab-active', 'text-gray-500');
+            });
+            document.getElementById('form-'+t).classList.remove('hidden');
+            document.getElementById('tab-'+t).classList.replace('text-gray-500', 'tab-active');
+        }
+
+        function toggleSettings() { 
+            document.getElementById('settings-area').classList.toggle('hidden'); 
+        }
+
+        function showToast(m) {
+            const t = document.getElementById('toast');
+            document.getElementById('toast-message').innerText = m;
+            t.classList.remove('translate-y-32', 'opacity-0');
+            setTimeout(() => t.classList.add('translate-y-32', 'opacity-0'), 2500);
+        }
+
+        function exportToExcel() {
+            const exportData = appData.records.map(r => ({
+                "姓名": r.name,
+                "日期": r.date,
+                "上班": r.in || "--",
+                "上班狀態": getStatus(r.in, 'in'),
+                "下班": r.out || "--",
+                "下班狀態": getStatus(r.out, 'out'),
+                "詳細備註": r.note || ""
+            }));
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "考勤月報表");
+            XLSX.writeFile(wb, `${appData.config.title}_${new Date().toLocaleDateString()}.xlsx`);
+        }
+
+        loadPersistence();
+        setInterval(monitorTime, 1000);
+        monitorTime();
+        applySettings();
+    </script>
+</body>
+</html>
